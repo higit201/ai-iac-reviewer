@@ -17,32 +17,45 @@ def main():
         with open("pr_diff.txt", "r", encoding="utf-8") as f:
             diff_content = f.read().strip()
     except FileNotFoundError:
-        print("No diff file found.")
-        sys.exit(0)
+        diff_content = ""
 
-    if not diff_content:
-        print("No infrastructure changes detected in this PR.")
+    try:
+        with open("trivy_report.txt", "r", encoding="utf-8") as f:
+            trivy_content = f.read().strip()
+    except FileNotFoundError:
+        trivy_content = "No Trivy scan report generated."
+
+    if not diff_content and "No Trivy" in trivy_content:
+        print("No infrastructure changes or scan results to review.")
         sys.exit(0)
 
     client = genai.Client(api_key=gemini_api_key)
     
     prompt = f"""
     You are a Senior DevSecOps & Cloud Architect reviewing a Pull Request.
-    Analyze the following git diff for Dockerfiles, Kubernetes manifests, or Terraform files.
-    
-    Focus strictly on:
-    1. Security vulnerabilities (e.g., running as root, hardcoded secrets, overly permissive IAM/ports, :latest tags).
-    2. Reliability & Performance (e.g., missing CPU/memory limits, missing healthchecks).
+    You are given TWO inputs:
+    1. A Git Diff of Infrastructure-as-Code files (Dockerfiles, Kubernetes YAML, or Terraform).
+    2. Output from Aqua Trivy (a deterministic container vulnerability scanner).
+
+    Analyze both inputs and focus on:
+    1. Security vulnerabilities & CVEs (explain any High/Critical CVEs from Trivy plus config issues like root user, hardcoded secrets, :latest tags).
+    2. Reliability & Performance (healthchecks, resource limits, layer caching).
     3. Cost optimization.
 
     Format your response cleanly in Markdown with:
     - **Risk Level**: (Low / Medium / High)
-    - **Issues Found**: Bullet points with exact line/config references.
-    - **Recommended Fix**: Concrete code snippet showing how to fix it.
+    - **Static Scanner (Trivy) Summary**: Brief summary of CVE findings (or confirm 0 High/Critical CVEs found).
+    - **Code & Config Issues Found**: Bullet points with exact line/config references.
+    - **Recommended Fix**: Concrete code snippet showing how to fix the issues.
 
     Git Diff:
     ```diff
-    {diff_content[:15000]} 
+    {diff_content[:12000]}
+    ```
+
+    Trivy Vulnerability Scan Output:
+    ```text
+    {trivy_content[:6000]}
     ```
     """
 
@@ -51,13 +64,13 @@ def main():
         contents=prompt,
     )
 
-    review_comment = f"## ?? AI DevSecOps PR Review\n\n{response.text}"
+    review_comment = f"## 🤖 Hybrid DevSecOps PR Review (Trivy + Gemini)\n\n{response.text}"
 
     gh = Github(github_token)
     repo = gh.get_repo(repo_name)
     pr = repo.get_pull(int(pr_number))
     pr.create_issue_comment(review_comment)
-    print("Successfully posted AI review to PR!")
+    print("Successfully posted Hybrid DevSecOps review to PR!")
 
 if __name__ == "__main__":
     main()

@@ -1,4 +1,4 @@
-name: AI IaC Security & Build Check
+name: Hybrid DevSecOps PR Review (Build + Trivy + AI)
 
 on:
   pull_request:
@@ -9,13 +9,14 @@ on:
       - '**/*.yaml'
       - '**/*.yml'
       - '**/*.tf'
+      - 'scripts/**'
 
 permissions:
   contents: read
   pull-requests: write
 
 jobs:
-  ai-code-review:
+  hybrid-devsecops-review:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -23,15 +24,25 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Build Docker Image (Verification Check)
+      - name: Build Docker Image
         run: |
           if [ -f "infra/Dockerfile" ]; then
             docker build -t ai-iac-demo:test ./infra
           fi
 
+      - name: Run Trivy Vulnerability Scanner
+        if: hashFiles('infra/Dockerfile') != ''
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: 'ai-iac-demo:test'
+          format: 'table'
+          output: 'trivy_report.txt'
+          severity: 'HIGH,CRITICAL'
+          ignore-unfixed: true
+
       - name: Generate Git Diff
         run: |
-          git diff origin/${{ github.base_ref }}...HEAD -- 'infra/*' '*Dockerfile*' '*.yaml' '*.yml' '*.tf' > pr_diff.txt
+          git diff origin/${{ github.base_ref }}...HEAD -- 'infra/*' '*Dockerfile*' '*.yaml' '*.yml' '*.tf' 'scripts/*' > pr_diff.txt
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -42,7 +53,7 @@ jobs:
         run: |
           pip install -r requirements.txt
 
-      - name: Run AI Reviewer
+      - name: Run Hybrid AI Reviewer
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
