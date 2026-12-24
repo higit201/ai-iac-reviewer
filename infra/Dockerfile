@@ -1,4 +1,3 @@
-# Use a specific, slim Python version for better security and performance
 FROM python:3.11-slim
 
 # Create a non-root system user and group
@@ -6,17 +5,21 @@ RUN groupadd -r appuser && useradd -r -g appuser appuser
 
 WORKDIR /app
 
-# Copy only dependency definitions first to leverage Docker layer caching
-COPY requirements.txt .
+# Copy and install dependencies first for layer caching
+COPY --chown=appuser:appuser requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy the rest of the application code
-COPY . .
+# Copy application code with proper non-root ownership
+COPY --chown=appuser:appuser . .
 
-# Switch to the non-root user
+# Switch to non-root user
 USER appuser
 
-# Expose application port if necessary
 EXPOSE 5000
 
-CMD ["python", "app.py"]
+# Verify container health
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:5000/')" || exit 1
+
+# Run with production WSGI server for proper SIGTERM signal handling
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "app:app"]
